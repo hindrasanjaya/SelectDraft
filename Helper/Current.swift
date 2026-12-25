@@ -76,10 +76,7 @@ private func prepareEditor(_ app: AXUIElement, _ window: AXUIElement, _ active: 
 }
 
 extension Controller {
-    @objc func sendCurrent() {
-        guard !selected.isEmpty else { return }
-        copyText()
-        let change = NSPasteboard.general.changeCount
+    func sendCurrent(_ change: Int) {
         guard let target = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.codex")
             .first(where: { $0.activationPolicy == .regular }) else {
             manualPaste("No running Codex window found.")
@@ -127,10 +124,4 @@ extension Controller {
         }
     }
 
-    func manualPaste(_ reason: String) {
-        let alert = NSAlert()
-        alert.messageText = "Text copied"
-        alert.informativeText = reason + " Click in your current chat and press ⌘V to paste."
-        alert.runModal()
-    }
 }

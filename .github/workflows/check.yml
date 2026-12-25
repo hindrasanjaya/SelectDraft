@@ -11,4 +11,4 @@ jobs:
         with:
           persist-credentials: false
       - run: ./test.sh
-      - run: ./build.sh --build-only
+      - run: ./test-update.sh

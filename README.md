@@ -23,7 +23,27 @@ cd SelectDraft
 open ~/Applications/SelectDraft.app
 ```
 
-Click the speech bubble in the menu bar, choose **Enable Accessibility…**, and allow SelectDraft in **System Settings → Privacy & Security → Accessibility**. This gives the app broad permission to read selections and control the focused input. Review the source before granting access. Local builds are ad hoc signed and may need fresh approval after updates.
+Open the speech bubble menu and click **Enable Accessibility for SelectDraft Helper…**. In **System Settings → Privacy & Security → Accessibility**, turn on **SelectDraft Helper**. Wait a few seconds and reopen the menu to check for **Accessibility enabled**. Older installations may also show **SelectDraft**. The main app no longer needs that permission.
+
+## Update without replacing the helper
+
+Quit SelectDraft, then run these commands inside the checkout.
+
+```sh
+git pull --ff-only
+./build.sh
+open ~/Applications/SelectDraft.app
+```
+
+Keep both apps in `~/Applications`. The installer verifies the existing helper and reuses it. The main app can change while macOS continues to recognize the same helper. A missing helper is installed automatically. macOS can still revoke access, and a fresh installation may need approval.
+
+Only use `./build.sh --update-helper` when intentionally updating the helper, for example after a security fix or a change to current-chat detection. This replaces the helper and may require fresh approval. Check release notes before updating. To uninstall, quit SelectDraft and remove both apps.
+
+### How it works
+
+- **SelectDraft.app** owns the popup, mouse gestures, clipboard actions, settings and new-chat link.
+- **SelectDraft Helper.app** runs while SelectDraft is open. It reads selected text from the front app, detects keyboard selection gestures, and focuses and pastes into the current Codex chat. It checks permission in the background and exits when the connection closes.
+- The apps use a local Unix socket and check the peer user and executable path. No server or Keychain identity is required. A path check cannot authenticate the publisher of a replacement binary. Review the code you install and keep both bundles protected from modification.
 
 ## Use the popup
 
@@ -41,9 +61,9 @@ Drag over text or double-click a word. The popup appears near the pointer in app
 
 The sample uses built-in text. Reading a real selection requires Accessibility access.
 
-1. Open the SelectDraft menu. If **Enable Accessibility…** appears, macOS has not granted access to this running copy.
-2. If the switch already looks enabled or toggling it hangs, remove only the SelectDraft entry using **−** in System Settings → Privacy & Security → Accessibility. Leave the app installed and running. Click **Enable Accessibility…** in SelectDraft’s menu bar menu and approve the new request in System Settings.
-3. Wait a few seconds and reopen the menu. **Enable Accessibility…** should disappear. If needed, quit and reopen SelectDraft. Choose **Resume** if paused and make sure **Ignore** is unchecked for the browser.
+1. Open the SelectDraft menu. If **Enable Accessibility for SelectDraft Helper…** appears, macOS has not granted access to this running copy.
+2. If the switch already looks enabled or toggling it hangs, remove only the SelectDraft Helper entry using **−** in System Settings → Privacy & Security → Accessibility. Leave the app installed and running. Click **Enable Accessibility for SelectDraft Helper…** in SelectDraft’s menu bar menu and approve the new request in System Settings.
+3. Wait a few seconds and reopen the menu. **Enable Accessibility for SelectDraft Helper…** should disappear. Choose **Refresh Selection Detection** to reconnect a disconnected helper. Choose **Resume** if paused and make sure **Ignore** is unchecked for the browser.
 4. Drag over ordinary text in TextEdit and then a sentence on a webpage. If only the webpage fails, the browser may not expose that selection to macOS.
 
 ## Development
@@ -52,10 +72,13 @@ Run the tests and build without installing or changing the running app.
 
 ```sh
 ./test.sh
+./test-update.sh
 ./build.sh --build-only
 ```
 
-The bundle is written to `.build/SelectDraft.app`. The tests cover URL encoding, editor recognition, and focus decisions. They do not control other apps.
+The build writes both bundles to `.build/`. Only helpers installed in `~/Applications` accept action requests. The update test runs two builds in a temporary directory, changes the main executable, and checks that the helper remains identical. The unit tests cover URL encoding, editor recognition, and focus decisions.
+
+With the installed app closed, run `~/Applications/SelectDraft.app/Contents/MacOS/SelectDraft --check-helper` to verify connectivity and report the helper’s permission without requesting access.
 
 For a manual check, start from an existing conversation, click Try a sample selection in the menu, then Send to Codex. Verify the two sample lines are in the new chat input, editable, with no submitted message. Repeat using a real selection in TextEdit after granting Accessibility.
 

@@ -1,25 +1,6 @@
 import Cocoa
 import ServiceManagement
 
-func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
-    var value: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
-    return value
-}
-
-func selection(_ pid: pid_t) -> String? {
-    let app = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(app, 0.25)
-    guard let focused = attribute(app, kAXFocusedUIElementAttribute),
-          CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-    let element = focused as! AXUIElement
-    guard attribute(element, kAXSubroleAttribute) as? String != "AXSecureTextField",
-          attribute(element, "AXProtectedContent") as? Bool != true,
-          let text = attribute(element, kAXSelectedTextAttribute) as? String,
-          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-    return text
-}
-
 final class Popup: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -29,16 +10,16 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let panel = Popup(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                       backing: .buffered, defer: false)
-    let reader = DispatchQueue(label: "SelectDraft.selection")
+    let helper = HelperClient()
+    var helperError: String?
+    var selectionPoint = NSPoint.zero
     var monitor: Any?
     var pending: DispatchWorkItem?
     var generation = 0
     var selected = ""
     var paused = false
-    var permissionTimer: Timer?
     var trusted = false
-    private let permissions = DispatchQueue(label: "SelectDraft.access")
-    private var checking = false
+    var initialAccess = true
     var dragged = false
     var source: String?
     var excluded: [String] {
@@ -61,45 +42,29 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 12
-        background.layer?.masksToBounds = true
-        panel.contentView = background
-        let row = NSStackView()
-        row.spacing = 6
-        row.orientation = .horizontal
-        for (title, icon, action) in [("Copy", "doc.on.doc", #selector(copyText)),
-                                      ("Send to Codex", "square.and.pencil", #selector(sendDraft)),
-                                      ("Current Chat", "text.bubble", #selector(sendCurrent))] {
-            let button = NSButton(title: title, target: self, action: action)
-            button.bezelStyle = .rounded
-            button.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.toolTip = ["Copy": "Copy selection", "Send to Codex": "Send to a new Codex draft",
-                              "Current Chat": "Paste into the current Codex chat without sending"][title]
-            row.addArrangedSubview(button)
-        }
-        background.addSubview(row)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
-            row.centerYAnchor.constraint(equalTo: background.centerYAnchor)])
-        panel.setContentSize(NSSize(width: row.fittingSize.width + 16, height: 44))
+        panel.configureActions(self)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(dismiss),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        checkAccess()
-        let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in self?.checkAccess() }
-        RunLoop.main.add(timer, forMode: .common)
-        permissionTimer = timer
+        helper.onMessage = { [weak self] in self?.receive($0) }
+        helper.onError = { [weak self] reason in
+            if CommandLine.arguments.contains("--check-helper") {
+                print("Connection failed: " + reason)
+                NSApp.terminate(nil)
+            }
+            self?.trusted = false
+            self?.dismiss()
+            self?.helperError = reason
+            self?.status.button?.toolTip = reason
+        }
+        installMonitor()
+        helper.start()
         if CommandLine.arguments.contains("--sample") { sample() }
     }
 
     func installMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged,
-            .leftMouseUp, .rightMouseDown, .scrollWheel, .keyDown, .keyUp]) { [weak self] event in
+            .leftMouseUp, .rightMouseDown, .scrollWheel]) { [weak self] event in
             guard let self, !self.paused else { return }
             switch event.type {
             case .leftMouseDragged: self.dragged = true
@@ -107,9 +72,6 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .leftMouseUp:
                 if self.dragged || event.clickCount >= 2 { self.checkSelection() }
                 self.dragged = false
-            case .keyUp:
-                if (123...126).contains(event.keyCode) && event.modifierFlags.contains(.shift)
-                    || event.keyCode == 0 && event.modifierFlags.contains(.command) { self.checkSelection() }
             default: self.dismiss()
             }
         }
@@ -120,17 +82,14 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard trusted, let app = NSWorkspace.shared.frontmostApplication,
               let id = app.bundleIdentifier, !excluded.contains(id),
               id != Bundle.main.bundleIdentifier else { return }
-        let pid = app.processIdentifier, token = generation, point = NSEvent.mouseLocation
+        let pid = app.processIdentifier, token = generation
+        selectionPoint = NSEvent.mouseLocation
         let work = DispatchWorkItem { [weak self] in
-            guard let text = selection(pid) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.generation == token,
-                      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-                self.show(text, at: point)
-            }
+            guard let self, self.generation == token else { return }
+            self.helper.channel?.send(.read(pid, token))
         }
         pending = work
-        reader.asyncAfter(deadline: .now() + .milliseconds(90), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(90), execute: work)
     }
 
     func show(_ text: String, at point: NSPoint) {
@@ -184,8 +143,9 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = checked ? .on : .off
         }
         add("SelectDraft", nil)
-        checkAccess()
-        if !trusted { add("Enable Accessibility…", #selector(requestAccess)) }
+        if let helperError { add(helperError, nil) }
+        else if helper.channel == nil { add("Connecting to SelectDraft Helper…", nil) }
+        else if !trusted { add("Enable Accessibility for SelectDraft Helper…", #selector(requestAccess)) }
         else { add("Accessibility enabled", nil) }
         add("Refresh Selection Detection", #selector(refresh))
         add(paused ? "Resume" : "Pause", #selector(toggle))
@@ -200,34 +160,58 @@ final class Controller: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Quit SelectDraft", #selector(quit))
     }
 
-    func checkAccess() {
-        guard !checking else { return }
-        checking = true
-        permissions.async {
-            let allowed = AXIsProcessTrusted()
-            DispatchQueue.main.async {
-                self.checking = false
-                self.status.button?.toolTip = allowed ? "SelectDraft" : "SelectDraft — enable Accessibility"
-                if allowed != self.trusted || (allowed && self.monitor == nil) {
-                    self.trusted = allowed
-                    self.dismiss()
-                    if allowed { self.installMonitor() }
-                    else if let monitor = self.monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-                }
-            }
-        }
-    }
-
     @objc func refresh() {
-        if trusted { installMonitor() }
-        checkAccess()
+        if let channel = helper.channel { channel.send(.refresh) }
+        else { helper.start() }
     }
 
-    @objc func requestAccess() {
-        permissions.async {
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            DispatchQueue.main.async { self.checkAccess() }
+    @objc func requestAccess() { helper.channel?.send(.prompt) }
+
+    func applicationWillTerminate(_ notification: Notification) { helper.stop() }
+
+    func receive(_ message: Message) {
+        switch message {
+        case .access(let allowed):
+            if CommandLine.arguments.contains("--check-helper") {
+                print("Connected to SelectDraft Helper. Accessibility: " + (allowed ? "enabled" : "disabled"))
+                NSApp.terminate(nil)
+                return
+            }
+            if initialAccess && !allowed && CommandLine.arguments.contains("--enable-helper") {
+                requestAccess()
+            }
+            initialAccess = false
+            helperError = nil
+            if trusted && !allowed { dismiss() }
+            trusted = allowed
+            status.button?.toolTip = allowed ? "SelectDraft" : "Enable Accessibility for SelectDraft Helper"
+        case .selection(let pid, let token, let text):
+            guard trusted, !paused, generation == token,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            show(text, at: selectionPoint)
+        case .key(let select):
+            guard !paused else { return }
+            if select { checkSelection() } else { dismiss() }
+        case .fallback(let reason): manualPaste(reason)
+        default: break
         }
+    }
+
+    @objc func sendCurrent() {
+        guard !selected.isEmpty else { return }
+        copyText()
+        guard let channel = helper.channel, trusted else {
+            manualPaste("SelectDraft Helper needs Accessibility access.")
+            return
+        }
+        channel.send(.paste(NSPasteboard.general.changeCount))
+    }
+
+    func manualPaste(_ reason: String) {
+        let alert = NSAlert()
+        alert.messageText = "Text copied"
+        alert.informativeText = reason + " Click in your current chat and press ⌘V to paste."
+        alert.runModal()
     }
     @objc func toggle() { paused.toggle() }
     @objc func sample() {
