@@ -57,15 +57,18 @@ install_bundle() {
 }
 
 helper="$destination/SelectDraft Helper.app"
+if [[ "${1:-}" == --build-only && -e "$helper" && "$(plutil -extract CFBundleVersion raw "$helper/Contents/Info.plist")" != 3 ]]; then
+    replace=true
+fi
 if [[ -e "$helper" && "$replace" == false ]]; then
     codesign --verify --strict "$helper"
-    [[ "$(plutil -extract CFBundleIdentifier raw "$helper/Contents/Info.plist")" == org.selectdraft.SelectDraftHelper &&
-       "$(plutil -extract CFBundleVersion raw "$helper/Contents/Info.plist")" == 1 ]] ||
+    [[ "$(plutil -extract CFBundleIdentifier raw "$helper/Contents/Info.plist")" == org.selectdraft.SelectDraftAccess &&
+       "$(plutil -extract CFBundleVersion raw "$helper/Contents/Info.plist")" == 3 ]] ||
         { echo "Unexpected helper version. Review before using --update-helper." >&2; exit 1; }
     echo "Keeping installed SelectDraft Helper unchanged."
 else
-    build_bundle "SelectDraft Helper" SelectDraftHelper 1.0 1 Bridge.swift Draft.swift Helper/Current.swift Helper/main.swift
+    build_bundle "SelectDraft Helper" SelectDraftAccess 2.0 3 AccessProtocol.swift Bridge.swift Helper/Selection.swift Helper/Editor.swift Helper/main.swift
 fi
-build_bundle SelectDraft SelectDraft 1.3.1 5 Bridge.swift Draft.swift HelperClient.swift Toolbar.swift main.swift
+build_bundle SelectDraft SelectDraft 1.4 7 AccessProtocol.swift Bridge.swift Draft.swift HelperClient.swift Toolbar.swift main.swift
 if [[ -d "$stage/SelectDraft Helper.app" ]]; then install_bundle "SelectDraft Helper"; fi
 install_bundle SelectDraft

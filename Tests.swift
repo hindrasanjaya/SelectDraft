@@ -11,8 +11,8 @@ import Foundation
         }
         func accepts(_ marker: String = "ProseMirror", role: String = "AXTextArea",
                      secure: Bool = false, length: Int? = 0, url: String? = "app://local/") -> Bool {
-            Composer(role: role, markers: [marker], protected: secure,
-                     selectionLength: length, webURL: url).acceptsPaste
+            Integrations.codexInput.acceptsPaste(EditorInfo(role: role, markers: [marker], protected: secure,
+                     selectionLength: length, webScheme: url.flatMap { URL(string: $0)?.scheme }, inWebArea: true))
         }
         precondition(accepts())
         precondition(accepts("composer-input"))
@@ -23,10 +23,10 @@ import Foundation
         precondition(!accepts(length: nil))
         precondition(!accepts(url: "https://example.com"))
         func pick(_ focused: String?, _ fields: [String], _ canFocus: Bool = true) -> String? {
-            chooseEditor(focused: focused, candidates: { fields }, info: { name in
-                Composer(role: "AXTextArea", markers: [name == "selected" ? "ProseMirror" : name],
+            Integrations.codexInput.choose(focused: focused, candidates: { fields }, info: { name in
+                EditorInfo(role: "AXTextArea", markers: [name == "selected" ? "ProseMirror" : name],
                          protected: false, selectionLength: name == "selected" ? 3 : nil,
-                         webURL: "app://local/")
+                         webScheme: "app", inWebArea: true)
             }, focus: { _ in canFocus })
         }
         precondition(pick("search", ["search", "ProseMirror"]) == "ProseMirror")
@@ -36,6 +36,35 @@ import Foundation
         precondition(pick(nil, ["search"]) == nil)
         precondition(pick(nil, ["selected"]) == nil)
         precondition(pick(nil, ["ProseMirror"], false) == nil)
-        print("6 draft tests, 8 composer checks and 7 focus checks passed")
+        func copy(_ value: String?, after: Int = 11, current: Int = 11, front: pid_t? = 22) -> String? {
+            BubbleCopy.validate(value, before: 10, after: after, current: current, frontmost: front, source: 22)
+        }
+        precondition(copy("a\nb") == "a\nb")
+        precondition(copy("old", after: 10, current: 10) == nil)
+        precondition(copy("changed", current: 12) == nil)
+        precondition(copy("twice", after: 12, current: 12) == nil)
+        precondition(copy("other app", front: 23) == nil)
+        precondition(copy("  ") == nil)
+        precondition(copy(nil) == nil)
+        precondition(Integrations.usePointer("net.whatsapp.WhatsApp", mouse: true))
+        precondition(!Integrations.usePointer("net.whatsapp.WhatsApp", mouse: false))
+        precondition(!Integrations.canCopy("com.apple.TextEdit"))
+        let target = Target(pid: 33, bundle: "test.app")
+        precondition(target.matches(33, "test.app"))
+        precondition(!target.matches(34, "test.app"))
+        precondition(!target.matches(33, "other.app"))
+        let alternate = EditorRule(roles: ["AXTextField"], markers: ["example-editor"],
+                                   prefixes: [], webSchemes: [], allowNative: true)
+        let field = EditorInfo(role: "AXTextField", markers: ["example-editor"], protected: false,
+                               selectionLength: 0, webScheme: nil, inWebArea: false)
+        precondition(!Integrations.codexInput.matches(field))
+        let request = Message.paste(target, 42, alternate)
+        let bytes = try! JSONEncoder().encode(request)
+        guard case .paste(let decoded, 42, let rule) = try! JSONDecoder().decode(Message.self, from: bytes)
+        else { fatalError("Editor rule did not round-trip") }
+        precondition(decoded == target && rule.acceptsPaste(field))
+        precondition(!rule.acceptsPaste(EditorInfo(role: field.role, markers: field.markers, protected: true,
+                                                  selectionLength: 0, webScheme: nil, inWebArea: false)))
+        print("28 existing checks and 9 integration and protocol checks passed")
     }
 }

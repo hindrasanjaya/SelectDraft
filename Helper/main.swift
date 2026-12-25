@@ -33,6 +33,7 @@ final class Controller: NSObject {
     func installMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == copyEventTag { return }
             if event.type == .keyDown { self?.channel.send(.key(false)) }
             else if (123...126).contains(event.keyCode) && event.modifierFlags.contains(.shift)
                 || event.keyCode == 0 && event.modifierFlags.contains(.command) {
@@ -45,24 +46,44 @@ final class Controller: NSObject {
         switch message {
         case .prompt: requestAccess()
         case .refresh: refresh()
-        case .read(let pid, let token):
-            pending?.cancel()
-            guard trusted, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-            let request = DispatchWorkItem { [weak self] in
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                      let text = selection(pid) else { return }
-                self?.channel.send(.selection(pid, token, text))
+        case .read(let target, let token):
+            read(target, token) {
+                selection(target.pid).map(SelectionResult.text) ?? .blocked
             }
-            pending = request
-            reader.async(execute: request)
-        case .paste(let change):
-            guard NSPasteboard.general.changeCount == change else { return }
-            sendCurrent(change)
+        case .readAt(let target, let token, let x, let y):
+            guard x.isFinite, y.isFinite else { return }
+            read(target, token) { selectionAtPoint(target.pid, x: x, y: y) }
+        case .copy(let target, let token, let before):
+            guard trusted, target.isFrontmost, NSPasteboard.general.changeCount == before else { return }
+            if copySelection(target) { channel.send(.copyStarted(target.pid, token, before)) }
+        case .paste(let target, let change, let rule):
+            guard trusted, target.isFrontmost, NSPasteboard.general.changeCount == change else {
+                channel.send(.pasteFailed(change))
+                return
+            }
+            paste(target, change, rule)
         default: break
         }
     }
 
-    func manualPaste(_ reason: String) { channel.send(.fallback(reason)) }
+    private func read(_ target: Target, _ token: Int, operation: @escaping () -> SelectionResult) {
+        pending?.cancel()
+        guard trusted, target.isFrontmost else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard target.isFrontmost else { return }
+            let result = operation()
+            DispatchQueue.main.async {
+                guard let self, self.trusted, target.isFrontmost else { return }
+                switch result {
+                case .text(let text): self.channel.send(.selection(target.pid, token, text))
+                case .deferred: self.channel.send(.unavailable(target.pid, token))
+                case .blocked: break
+                }
+            }
+        }
+        pending = work
+        reader.async(execute: work)
+    }
 
     func checkAccess() {
         guard !checking else { return }

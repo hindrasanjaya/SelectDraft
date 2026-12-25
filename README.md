@@ -1,20 +1,44 @@
-<img src="Preview.png" width="88" alt="SelectDraft icon">
+<p align="center">
+  <img src="Preview.png" width="88" alt="SelectDraft app icon">
+</p>
 
-# SelectDraft
+<h1 align="center">SelectDraft</h1>
 
-Select text on your Mac and turn it into an editable Codex draft. You decide when to send it.
+<p align="center">
+  Highlight text on your Mac and turn it into an editable Codex draft.<br>
+  <strong>You decide when to send it.</strong>
+</p>
 
-| Popup action | What it does |
+<p align="center">
+  <a href="https://github.com/nsEytgXm/SelectDraft/actions/workflows/check.yml"><img src="https://github.com/nsEytgXm/SelectDraft/actions/workflows/check.yml/badge.svg?branch=main" alt="macOS checks"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4169e1" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="#update">Update</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="CONTRIBUTING.md">Contribute</a>
+</p>
+
+![Illustration of the SelectDraft toolbar over a highlighted line of Swift code](docs/selection.svg)
+
+SelectDraft is a Swift menu bar app for macOS. It works with your installed Codex desktop app. No API key is required.
+
+## How it works
+
+Drag over text or double-click a word in a supported app. Choose an action near your pointer.
+
+| Action | Result |
 | --- | --- |
-| Copy | Copies the selection as plain text. |
-| Send to Codex | Opens a new Codex draft with the selection filled in. |
-| Current Chat | Tries to focus the current chat input and paste at the cursor. If the input is ambiguous, the text stays on the clipboard. |
+| **Copy** | Copies the selection as plain text. |
+| **Send to Codex** | Opens a new chat with the selection ready to edit. |
+| **Current Chat** | Brings Codex forward and tries to paste at the cursor in the open chat. If SelectDraft can’t identify the input safely, the text stays on your clipboard. |
 
-SelectDraft is an independent Swift menu bar app. It uses your installed Codex desktop app and needs no API key. The integration is experimental and can change with Codex updates.
+For example, highlight a stack trace, choose **Send to Codex**, then add “Why does this only happen on startup?” before sending.
 
-## Install from source
+You can also select with <kbd>Shift</kbd> + arrow keys or <kbd>⌘</kbd> + <kbd>A</kbd>. Click or scroll elsewhere to dismiss the toolbar. Open the speech bubble in the menu bar to pause detection, ignore the active app, or launch at login.
 
-Requires macOS 13 or later and Xcode Command Line Tools with Swift 6 or later. Run `xcode-select --install` if the tools are missing. Quit any running copy of SelectDraft before installing.
+## Install
+
+You’ll need **macOS 13 or later**, Swift 6 or later, and Xcode Command Line Tools. If the tools are missing, run `xcode-select --install` first.
 
 ```sh
 git clone https://github.com/nsEytgXm/SelectDraft.git
@@ -23,11 +47,16 @@ cd SelectDraft
 open ~/Applications/SelectDraft.app
 ```
 
-Open the speech bubble menu and click **Enable Accessibility for SelectDraft Helper…**. In **System Settings → Privacy & Security → Accessibility**, turn on **SelectDraft Helper**. Wait a few seconds and reopen the menu to check for **Accessibility enabled**. Older installations may also show **SelectDraft**. The main app no longer needs that permission.
+1. Click the speech bubble in the menu bar and choose **Enable Accessibility for SelectDraft Helper…**
+2. Open **System Settings → Privacy & Security → Accessibility** and enable **SelectDraft Helper**. The main app doesn’t need this permission.
+3. Wait a few seconds, then reopen the menu. Look for **Accessibility enabled** and try highlighting a sentence in TextEdit.
 
-## Update without replacing the helper
+> [!TIP]
+> Choose **Try a sample selection** to preview the toolbar without reading another app. The sample works even before you grant Accessibility access.
 
-Quit SelectDraft, then run these commands inside the checkout.
+## Update
+
+Quit SelectDraft, then run these commands in your local checkout.
 
 ```sh
 git pull --ff-only
@@ -35,58 +64,51 @@ git pull --ff-only
 open ~/Applications/SelectDraft.app
 ```
 
-Keep both apps in `~/Applications`. The installer verifies the existing helper and reuses it. The main app can change while macOS continues to recognize the same helper. A missing helper is installed automatically. macOS can still revoke access, and a fresh installation may need approval.
+Normal updates reuse the installed helper so its Accessibility approval can carry over. Keep both apps in `~/Applications`.
 
-Only use `./build.sh --update-helper` when intentionally updating the helper, for example after a security fix or a change to current-chat detection. This replaces the helper and may require fresh approval. Check release notes before updating. To uninstall, quit SelectDraft and remove both apps.
+> [!IMPORTANT]
+> **Upgrading from 1.3.x?** After pulling the latest code, run `./build.sh --update-helper` in place of `./build.sh` once. Reopen SelectDraft and approve Helper 2.0. Replacing the helper changes its signature and may require fresh permission.
 
-### How it works
+## Troubleshooting
 
-- **SelectDraft.app** owns the popup, mouse gestures, clipboard actions, settings and new-chat link.
-- **SelectDraft Helper.app** runs while SelectDraft is open. It reads selected text from the front app, detects keyboard selection gestures, and focuses and pastes into the current Codex chat. It checks permission in the background and exits when the connection closes.
-- The apps use a local Unix socket and check the peer user and executable path. No server or Keychain identity is required. A path check cannot authenticate the publisher of a replacement binary. Review the code you install and keep both bundles protected from modification.
+<details>
+<summary><strong>The sample works, but selecting text does nothing</strong></summary>
 
-## Use the popup
+Check for **Accessibility enabled** in the menu. Choose **Resume** if paused, uncheck **Ignore** for the source app, and try **Refresh Selection Detection**. Compare a selection in TextEdit with one in the source app. Some browsers and custom editors don’t expose selected text to macOS.
 
-Drag over text or double-click a word. The popup appears near the pointer in apps that expose selected text through macOS Accessibility. Shift + arrows and Command + A also trigger a check. Click or scroll elsewhere to dismiss. The menu bar speech bubble has Pause, Ignore for the active app, Launch at Login, and Try a sample selection.
+If the Accessibility switch is already on but SelectDraft still asks for access, remove only the **SelectDraft Helper** entry with **−**. Leave the app running, choose **Enable Accessibility for SelectDraft Helper…** again, and approve the new request.
 
-## Privacy and limitations
+</details>
 
-- Each action replaces the clipboard with plain text.
-- Send to Codex also replaces the clipboard, then passes an encoded prompt to the installed com.openai.codex app via codex://threads/new in Codex mode. This requests a new editable draft. The new-chat action uses no simulated keystrokes or submission call. Check the selected project before sending. Save any unfinished new-chat draft before opening another one, since Codex controls how drafts are reused.
-- Current Chat copies the selection and activates the running Codex app. It uses the window Codex brings forward. If the cursor is elsewhere, SelectDraft looks for a single recognizable chat input in that window and asks macOS to focus it. SelectDraft attempts ⌘V at the cursor only when it recognizes the focused editor and no draft text is selected. It never presses Return. If it cannot recognize the input, click the intended chat input and paste manually. This action does not create a chat or pick a thread by ID.
-- The utility does not save selected text to disk. Clipboard managers and the receiving app may retain it. Avoid secrets. Secure fields marked by macOS are skipped.
-- Some apps and custom editors do not expose selections. There is no simulated Copy fallback. Very long links may exceed app or system limits. If the draft is empty, the text is still on the clipboard.
+<details>
+<summary><strong>How do I select sent or received WhatsApp messages?</strong></summary>
 
-## If the sample works but highlighting text does nothing
+Drag over the text in a message bubble or double-click a word. If WhatsApp hides the selection, the toolbar may appear even after a drag that selected nothing. Only after you click an action does SelectDraft ask WhatsApp to copy with <kbd>⌘</kbd> + <kbd>C</kbd>. It stops if no fresh text arrives. Check the draft because WhatsApp controls what it copies.
 
-The sample uses built-in text. Reading a real selection requires Accessibility access.
+</details>
 
-1. Open the SelectDraft menu. If **Enable Accessibility for SelectDraft Helper…** appears, macOS has not granted access to this running copy.
-2. If the switch already looks enabled or toggling it hangs, remove only the SelectDraft Helper entry using **−** in System Settings → Privacy & Security → Accessibility. Leave the app installed and running. Click **Enable Accessibility for SelectDraft Helper…** in SelectDraft’s menu bar menu and approve the new request in System Settings.
-3. Wait a few seconds and reopen the menu. **Enable Accessibility for SelectDraft Helper…** should disappear. Choose **Refresh Selection Detection** to reconnect a disconnected helper. Choose **Resume** if paused and make sure **Ignore** is unchecked for the browser.
-4. Drag over ordinary text in TextEdit and then a sentence on a webpage. If only the webpage fails, the browser may not expose that selection to macOS.
+<details>
+<summary><strong>Codex opens but the draft is empty or the wrong window is active</strong></summary>
 
-## Development
+**Current Chat** uses the window Codex brings forward. It attempts to focus a single matching chat input and avoids replacing selected draft text. If needed, click the intended chat input and press <kbd>⌘</kbd> + <kbd>V</kbd>.
 
-Run the tests and build without installing or changing the running app.
+**Send to Codex** uses a new-chat link. Very long selections can exceed link limits. Save unfinished drafts first and check the selected project before sending. Codex updates may change how these integrations work.
 
-```sh
-./test.sh
-./test-update.sh
-./build.sh --build-only
-```
+</details>
 
-The build writes both bundles to `.build/`. Only helpers installed in `~/Applications` accept action requests. The update test runs two builds in a temporary directory, changes the main executable, and checks that the helper remains identical. The unit tests cover URL encoding, editor recognition, and focus decisions.
+<details>
+<summary><strong>How do I uninstall SelectDraft?</strong></summary>
 
-With the installed app closed, run `~/Applications/SelectDraft.app/Contents/MacOS/SelectDraft --check-helper` to verify connectivity and report the helper’s permission without requesting access.
+Disable **Launch at Login** if enabled, quit SelectDraft, and remove `SelectDraft.app` and `SelectDraft Helper.app` from `~/Applications`. You can also remove the helper from Accessibility settings.
 
-For a manual check, start from an existing conversation, click Try a sample selection in the menu, then Send to Codex. Verify the two sample lines are in the new chat input, editable, with no submitted message. Repeat using a real selection in TextEdit after granting Accessibility.
+</details>
 
+## Privacy
 
-For **Current Chat**, focus a conversation outside the input, then use the sample popup. Verify the selection lands in the intended chat and remains unsent. Also check that selected draft text is never replaced.
+Accessibility lets the helper read selected text and control the focused input. SelectDraft skips fields marked as secure and doesn’t save selections to disk. Every toolbar action replaces your clipboard. Clipboard managers and the destination app may retain the text. **Send to Codex** also includes the selection in a local app link. Avoid selecting secrets.
 
-Issues and pull requests are welcome. Include your macOS version, source app, and steps to reproduce. Use sample text and remove private information from screenshots.
+## Contribute
 
-## License
+See the [contributor guide](CONTRIBUTING.md) for build checks, manual tests, and how to add an integration without changing the helper. [Report an issue](https://github.com/nsEytgXm/SelectDraft/issues/new) with your macOS version, source app, and steps to reproduce.
 
-[MIT](LICENSE). SelectDraft is not affiliated with OpenAI.
+[MIT license](LICENSE) · Independent project, unaffiliated with OpenAI.

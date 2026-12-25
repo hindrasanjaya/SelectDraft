@@ -3,12 +3,6 @@ import Darwin
 
 // One private, local, bidirectional stream. Never send selection text in launch
 // arguments, distributed notifications, or files.
-enum Message: Codable {
-    case access(Bool), prompt, refresh, key(Bool)
-    case read(pid_t, Int), selection(pid_t, Int, String)
-    case paste(Int), fallback(String)
-}
-
 final class Bridge {
     private let handle: FileHandle
     private let writer = DispatchQueue(label: "SelectDraft.write")

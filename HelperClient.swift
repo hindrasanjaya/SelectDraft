@@ -44,7 +44,7 @@ final class HelperClient {
         config.activates = false
         config.createsNewApplicationInstance = true
         config.arguments = [id.uuidString]
-        let expected = helper.appendingPathComponent("Contents/MacOS/SelectDraftHelper")
+        let expected = helper.appendingPathComponent("Contents/MacOS/SelectDraftAccess")
         NSWorkspace.shared.openApplication(at: helper, configuration: config) { app, error in
             if let error { DispatchQueue.main.async { fail(error.localizedDescription) } }
         }
